@@ -6,7 +6,7 @@ import BarcodePrintOptions from "./BarcodePrintOptions";
 import dynamic from "next/dynamic";
 const ProductEditDialog = dynamic(() => import("./ProductEditDialog"), { ssr: false });
 import { barcodeLabel, barcodePrintDocument, type LabelScale, type LabelProfile } from "@/lib/barcode-label";
-import { qrPrintDocument } from "@/lib/qr-print";
+import { qrPrintDocument, MASTER_QR_LAYOUT, MASTER_QR_ENCODING } from "@/lib/qr-print";
 export type PrintLabel = {
     id: string;
     name: string;
@@ -78,7 +78,7 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
             let html: string;
             if (qr) {
                 const QRCode = (await import("qrcode")).default;
-                const rendered = await Promise.all(targets.map(async (row) => ({ name: row.name, kind: row.kind, parentName:row.parentName, displayName:row.displayName, image: await QRCode.toDataURL(row.payload!, { width: 600, margin: 4, errorCorrectionLevel: "M" }) })));
+                const rendered = await Promise.all(targets.map(async (row) => ({ name: row.name, kind: row.kind, parentName:row.parentName, displayName:row.displayName, image: await QRCode.toDataURL(row.payload!, MASTER_QR_ENCODING) })));
                 html = qrPrintDocument(rendered.flatMap(row => Array.from({ length: repeat }, () => row)));
             }
             else
@@ -103,7 +103,7 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
     <p className="my-2 text-sm">選んだラベルを一度に印刷します。</p>
     <div className="my-3 flex flex-wrap gap-3"><label className="font-bold">各ラベルの枚数<ImeInput aria-label="各ラベルの枚数" type="number" min={1} max={100} value={copies} onChange={event => setCopies(Number(event.target.value))} className="ml-2 w-20 rounded-lg border p-2"/></label>{!qr && <label>用紙<select value={layout} onChange={event => setLayout(event.target.value as "A4" | "LABEL")} className="ml-2 rounded-lg border p-2"><option value="A4">A4へまとめて配置</option><option value="LABEL">ラベルプリンター（1枚ずつ）</option></select></label>}</div>
     <details className="my-3 rounded-xl border p-3"><summary className="cursor-pointer font-bold">{qr ? "QRラベルの使い方・サイズ" : "サイズ・商品名・仕上がり"}</summary>
-    {qr ? <p className="mt-2 text-sm">分類QRで商品を絞り込み、保管場所QRでその場所の在庫を表示します。読み取りだけでは数量・場所は変わりません。QRは50mm角、ラベルは60×70mm（長い名称は60×90mm）です。</p> : <><BarcodePrintOptions profile={profile} onProfile={setProfile} scale={scale} onScale={setScale} includeName={includeName} onIncludeName={setIncludeName}/>{sample && <div><p className="my-2 text-sm">{sample.name} ／ {sample.width.toFixed(2)}×{sample.height.toFixed(2)}mm</p><div className="w-fit max-w-full overflow-auto bg-white p-2" dangerouslySetInnerHTML={{__html:sample.svg}}/></div>}</>}
+    {qr ? <p className="mt-2 text-sm">分類QRで商品を絞り込み、保管場所QRでその場所の在庫を表示します。読み取りだけでは数量・場所は変わりません。A4縦に最大12枚（3列×4段）。QRは{MASTER_QR_LAYOUT.qrSize}mm角、ラベルは{MASTER_QR_LAYOUT.labelWidth}×{MASTER_QR_LAYOUT.labelHeight}mm（長い名称の行は高さを調整）です。</p> : <><BarcodePrintOptions profile={profile} onProfile={setProfile} scale={scale} onScale={setScale} includeName={includeName} onIncludeName={setIncludeName}/>{sample && <div><p className="my-2 text-sm">{sample.name} ／ {sample.width.toFixed(2)}×{sample.height.toFixed(2)}mm</p><div className="w-fit max-w-full overflow-auto bg-white p-2" dangerouslySetInnerHTML={{__html:sample.svg}}/></div>}</>}
     </details>
     <p className="font-bold">選択 {targets.length}種類・合計 {total}枚</p>
     {!validCopies && <p role="alert" className="mt-2 text-sm text-red-700">枚数は1〜100の整数を入力してください。</p>}
