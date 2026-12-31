@@ -11,6 +11,10 @@ export type ClassificationWorkspace = {
   selectedOnly: boolean;
   selectedIds: string[];
   page: number;
+  owner?:string;
+  assignMajor?:string;
+  assignMinor?:string;
+  changeMode?:"MAJOR_ONLY"|"BOTH";
 };
 
 const views: readonly string[] = ["ITEMS", "MASTERS", "PRINT"];
@@ -48,6 +52,7 @@ export function parseClassificationWorkspace(raw: string | null): Classification
       ? String(row[field]).slice(0,max) : "";
     return {
       view:classificationView(String(row.view))!,
+      owner:read("owner",120),assignMajor:read("assignMajor"),assignMinor:read("assignMinor"),changeMode:row.changeMode==="BOTH"?"BOTH":"MAJOR_ONLY",
       itemSearch:read("itemSearch"),masterSearch:read("masterSearch"),
       majorFilter:read("majorFilter",100)||"ALL",minorFilter:read("minorFilter",100),
       locationFilter:read("locationFilter",100),
@@ -59,4 +64,8 @@ export function parseClassificationWorkspace(raw: string | null): Classification
         ? Math.min(row.page,100000) : 1,
     };
   } catch { return null; }
+}
+
+export function readClassificationWorkspace(owner:string):ClassificationWorkspace|null{
+  try{const workspace=parseClassificationWorkspace(sessionStorage.getItem(CLASSIFICATION_WORKSPACE_KEY));return owner&&workspace?.owner===owner?workspace:null;}catch{return null;}
 }

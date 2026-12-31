@@ -20,8 +20,8 @@ describe("print order and detachable barcode guide",()=>{
       {name:"大2 ／ 小2",kind:"小分類",image:"data:image/png;base64,AA=="},
       {name:"棚2",kind:"保管場所",image:"data:image/png;base64,AA=="},
     ]);
-    const names=[...html.matchAll(/<h1>([^<]+)<\/h1>/g)].map(m=>m[1]);
-    expect(names).toEqual(["大2","大10","大2 ／ 小2","大2 ／ 小10","棚2","棚10"]);
+    const names=[...html.matchAll(/<h1[^>]*>([^<]+)<\/h1>/g)].map(m=>m[1]);
+    expect(names).toEqual(["大2","大10","小2","小10","棚2","棚10"]);
   });
   it("places optional product name and JAN on removable guide, never inside sticker",()=>{
     const html=barcodePrintDocument([

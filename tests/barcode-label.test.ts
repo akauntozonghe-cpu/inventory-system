@@ -42,7 +42,7 @@ describe("product barcode labels", () => {
     expect(html.match(/class="sheet"/g)).toHaveLength(2);
     expect(html.match(/class="label"/g)).toHaveLength(61);
     expect(html).not.toContain('<script>alert');
-    expect(html).toContain('width:32mm;height:42mm');
+    expect(html).toContain('width:32mm;height:38mm');
     expect(html).toContain('class="guide"');
     expect(html).toContain('class="sticker"');
     expect(html).toContain('width="29.832mm" height="20.744mm"');
@@ -50,13 +50,22 @@ describe("product barcode labels", () => {
   it("uses one page per label with the same physical barcode as A4", () => {
     const html = barcodePrintDocument([{ name: "商品", barcode: "4901234567894" }, { name: "商品", barcode: "4901234567894" }], "LABEL");
     expect(html.match(/class="sheet"/g)).toHaveLength(2);
-    expect(html).toContain('size:32mm 42mm');
+    expect(html).toContain('size:32mm 38mm');
   });
   it("packs 120 compact labels per A4 and moves the 121st onto a new page", () => {
     const html = barcodePrintDocument(Array.from({ length: 121 }, () => ({name:"皿",barcode:"4901234567894"})), "A4", 0.8, false, "COMPACT");
     expect(html.match(/class="sheet"/g)).toHaveLength(2);
     expect(html.split('<main class="sheet">')[1].match(/class="label"/g)).toHaveLength(120);
     expect(html).toContain('width="29.832mm" height="11.464mm"');
+  });
+  it("uses shorter rows when tall JAN-8 labels are mixed with compact JAN-13",()=>{
+    const html=barcodePrintDocument([
+      ...Array.from({length:100},(_,i)=>({name:"A"+i,barcode:"4901234567894"})),
+      {name:"Z",barcode:"96385074"},
+    ],"A4",0.8,false,"COMPACT");
+    expect(html.match(/class="sheet"/g)).toHaveLength(1);
+    expect(html).toContain("height:14mm");
+    expect(html).toContain("height:20mm");
   });
   it("keeps legacy SYS labels wide enough instead of crushing CODE128", () => {
     const label = barcodeLabel("SYS-AB12-CD3456");

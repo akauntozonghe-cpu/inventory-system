@@ -46,29 +46,43 @@ export function barcodePrintDocument(items: Array<{ name: string; barcode: strin
   const ordered=sortPrintLabels(items,"BARCODE");
   const labels = ordered.map((item) => {try{return { ...barcodeLabel(item.barcode, scale, profile), name: item.name, code: item.barcode };}catch(error){throw new Error(`商品「${item.name}」：${error instanceof Error?error.message:"ラベルを作成できません。"}`);}});
   // The optional identification slip is not part of the product sticker.
-  // Give it its own height and a visible cut line; never shrink barcode geometry.
-  const stickerHeight=Math.max(...labels.map(label=>Math.ceil(label.height+2)));
-  const guideHeight=includeName?19:0; // 17mm identification + 2mm physical separation
-  const labelHeight=stickerHeight+guideHeight;
-  const pageWidth = layout === "A4" ? 194 : Math.max(...labels.map((label) => label.labelWidth));
-  const pageHeight = layout === "A4" ? 281 : labelHeight;
+  // Keep the encoded symbol at its original physical dimensions.
+  const guideHeight=includeName?15:0;
+  const stickerHeight=(label:typeof labels[number])=>Math.ceil(label.height+2);
+  const labelHeight=(label:typeof labels[number])=>stickerHeight(label)+guideHeight;
+  const pageWidth = layout === "A4" ? 194 : Math.max(...labels.map(label=>label.labelWidth));
+  const pageHeight = layout === "A4" ? 281 : Math.max(...labels.map(labelHeight));
   const pages: string[][] = [[]];
-  let rowWidth = 0, rowTop = 0;
-  for (const label of labels) {
-    if (label.labelWidth > pageWidth) throw new Error("このコードは用紙の幅を超えています。コードを確認してください。");
-    if (rowWidth && rowWidth + label.labelWidth > pageWidth) { rowWidth = 0; rowTop += labelHeight; }
-    if (rowTop + labelHeight > pageHeight) { pages.push([]); rowTop = 0; rowWidth = 0; }
-    pages[pages.length - 1].push(`<article class="label" style="width:${label.labelWidth}mm;height:${labelHeight}mm">${includeName ? `<div class="guide" aria-label="切り離す確認用部分"><span class="guide-caption">確認用・切り離してください</span><strong class="guide-name">${escapeLabelText(label.name)}</strong><span class="guide-jan">${/^\d{8}$|^\d{13}$/.test(label.code)?"JAN":"システムコード"}：${escapeLabelText(label.code)}</span></div>` : ""}<div class="sticker" aria-label="商品へ貼るバーコード">${label.svg}</div></article>`);
-    rowWidth += label.labelWidth;
-    if (layout === "LABEL") { rowWidth = pageWidth; }
+  const render=(label:typeof labels[number],height:number)=>`<article class="label" style="width:${label.labelWidth}mm;height:${height}mm">${includeName ? `<div class="guide" aria-label="切り離す確認用部分"><strong class="guide-name">${escapeLabelText(label.name)}</strong><span class="guide-jan">${/^\d{8}$|^\d{13}$/.test(label.code)?"JAN":"システムコード"}：${escapeLabelText(label.code)}</span></div>` : ""}<div class="sticker" aria-label="商品へ貼るバーコード">${label.svg}</div></article>`;
+  // Pack in natural reading order, using the tallest symbol in EACH row.
+  // Previously a single tall barcode could make all rows unnecessarily tall.
+  let row:typeof labels=[],rowWidth=0,rowHeight=0,pageUsed=0;
+  const flushRow=()=>{
+    if(!row.length)return;
+    if(pageUsed+rowHeight>pageHeight){pages.push([]);pageUsed=0;}
+    pages[pages.length-1].push(`<div class="label-row">${row.map(label=>render(label,rowHeight)).join("")}</div>`);
+    pageUsed+=rowHeight;
+    row=[];rowWidth=0;rowHeight=0;
+  };
+  for(const label of labels){
+    if(label.labelWidth>pageWidth)throw new Error("このコードは用紙の幅を超えています。コードを確認してください。");
+    if(layout==="LABEL"){
+      if(pages[pages.length-1].length)pages.push([]);
+      pages[pages.length-1].push(render(label,pageHeight));
+      continue;
+    }
+    if(rowWidth+label.labelWidth>pageWidth)flushRow();
+    row.push(label);
+    rowWidth+=label.labelWidth;
+    rowHeight=Math.max(rowHeight,labelHeight(label));
   }
+  flushRow();
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>商品バーコードラベル</title><style>
   @page { size:${layout === "A4" ? "A4 portrait" : `${pageWidth}mm ${pageHeight}mm`}; margin:${layout === "A4" ? "8mm" : "0"}; }
   *{box-sizing:border-box}body{margin:0;background:white;color:black;font-family:Arial,sans-serif}
-  .sheet{display:flex;flex-wrap:wrap;align-content:flex-start;gap:0;width:${pageWidth}mm;break-after:page}.sheet:last-child{break-after:auto}
-  .label{flex:none;padding:1mm;break-inside:avoid;outline:0.1mm dashed #aaa;overflow:hidden}
-  .guide{height:17mm;margin:0 0 2mm;padding:0 0 2mm;border-bottom:.25mm dashed #444;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.7mm;text-align:center;overflow:hidden}
-  .guide-caption{font-size:5pt;color:#444;line-height:2mm}
+  .sheet{display:flex;flex-direction:column;align-content:flex-start;gap:0;width:${pageWidth}mm;break-after:page}.sheet:last-child{break-after:auto}
+  .label-row{display:flex;flex:none;break-inside:avoid}.label{flex:none;padding:1mm;break-inside:avoid;outline:0.1mm dashed #aaa;overflow:hidden}
+  .guide{height:13mm;margin:0 0 2mm;padding:0 0 .5mm;border-bottom:.25mm dashed #444;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4mm;text-align:center;overflow:hidden}
   .guide-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;max-height:9mm;font-size:7pt;line-height:3mm;overflow:hidden;overflow-wrap:anywhere}
   .guide-jan{font-family:monospace;font-size:6pt;line-height:2.5mm;white-space:nowrap}
   .sticker{display:flex;align-items:flex-start;justify-content:center;min-height:1mm}
