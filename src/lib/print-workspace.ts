@@ -29,3 +29,19 @@ export function readPrintWorkspace(owner:string){
 export function writePrintWorkspace(state:PrintWorkspace){
   try{sessionStorage.setItem(PRINT_WORKSPACE_KEY,JSON.stringify(state));window.dispatchEvent(new Event(WORKSPACE_CHANGED));}catch{/* storage unavailable */}
 }
+
+export type PrintGroupKind="商品JAN"|MasterQrKind;
+/** Always keep the three QR master types in separate, stable work queues.
+ * An enabled type remains visible even when its current filter has no matches. */
+export function groupPrintRows<T extends {id:string;name:string;kind?:string;barcode?:string|null;payload?:string}>(rows:readonly T[],state:PrintWorkspace){
+  const shown=visiblePrintRows(rows,state);
+  const selected=new Set(state.selected);
+  const kinds:PrintGroupKind[]=state.mode==="JAN"?["商品JAN"]:MASTER_QR_KINDS.filter(kind=>state.kinds.includes(kind));
+  return kinds.map(kind=>{
+    const belongs=(row:T)=>kind==="商品JAN"?!row.payload:!!row.payload&&row.kind===kind;
+    const groupRows=shown.filter(belongs);
+    const checked=groupRows.filter(row=>selected.has(row.id));
+    const allSelected=rows.filter(row=>belongs(row)&&selected.has(row.id));
+    return {kind,rows:groupRows,checked,selectedIds:allSelected.map(row=>row.id),hiddenSelected:allSelected.length-checked.length};
+  });
+}
