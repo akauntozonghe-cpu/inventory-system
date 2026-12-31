@@ -30,6 +30,7 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
     const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [opened, setOpened] = useState(false), [previewedIds,setPreviewedIds]=useState<string[]>([]), [editing, setEditing] = useState<string | null>(null);
     const targets = labels.filter(row => !excluded.includes(row.id));
     const qr = labels.some(row => row.payload);
+    const qrKind=qr&&labels.length>0&&labels.every(row=>row.kind===labels[0].kind)?labels[0].kind:undefined;
     const errors = useMemo(() => new Map(labels.flatMap(row => { if (row.payload)
         return []; try {
         barcodeLabel(row.barcode ?? "", scale);
@@ -98,7 +99,7 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
         }
     }
     return <Modal titleId="label-print-title" busy={busy} onClose={onClose}>
-    <h2 id="label-print-title" className="text-2xl font-black">{qr ? "QRラベル" : "商品JANラベル"}を印刷</h2>
+    <h2 id="label-print-title" className="text-2xl font-black">{qr ? (qrKind?qrKind+"QRラベル":"QRラベル") : "商品JANラベル"}を印刷</h2>
     <p className="my-2 text-sm">選んだラベルを一度に印刷します。</p>
     <div className="my-3 flex flex-wrap gap-3"><label className="font-bold">各ラベルの枚数<ImeInput aria-label="各ラベルの枚数" type="number" min={1} max={100} value={copies} onChange={event => setCopies(Number(event.target.value))} className="ml-2 w-20 rounded-lg border p-2"/></label>{!qr && <label>用紙<select value={layout} onChange={event => setLayout(event.target.value as "A4" | "LABEL")} className="ml-2 rounded-lg border p-2"><option value="A4">A4へまとめて配置</option><option value="LABEL">ラベルプリンター（1枚ずつ）</option></select></label>}</div>
     <details className="my-3 rounded-xl border p-3"><summary className="cursor-pointer font-bold">{qr ? "QRラベルの使い方・サイズ" : "サイズ・商品名・仕上がり"}</summary>
