@@ -8,10 +8,12 @@ import type {CleanupAssessment} from "@/lib/classification-cleanup";
 import {productScanIndex,normalizeScanCode,addProductSelection} from "@/lib/product-selection";
 import Pagination from "@/components/common/Pagination";
 import Link from "@/components/auth/PermissionLink";
-import { CLASSIFICATION_WORKSPACE_KEY, classificationItemHref, classificationView, parseClassificationWorkspace } from "@/lib/classification-workspace";
+import { CLASSIFICATION_WORKSPACE_KEY, classificationItemHref, classificationView, readClassificationWorkspace } from "@/lib/classification-workspace";
 
 import { parseScan } from "@/lib/scan-payload";
 import { fetchFresh } from "@/lib/fetch-fresh";
+import {useAppAccess} from "@/components/auth/AppAccessProvider";
+import {WORKSPACE_CHANGED} from "@/lib/print-workspace";
 
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -65,6 +67,8 @@ function CategoryUsage({row}:{row:Classification}) {
 }
 
 export default function ClassificationsPage() {
+  const {user}=useAppAccess();
+  const owner=user?.id??"";
   const [page, setPage] = useState(1);
   const [view,setView]=useState("ITEMS");
   useEffect(()=>{const open=()=>{if(window.location.hash==="#label-print")setView("PRINT");};open();window.addEventListener("hashchange",open);return()=>window.removeEventListener("hashchange",open);},[]);
@@ -97,10 +101,11 @@ export default function ClassificationsPage() {
   const [review,setReview]=useState<(Record<string,unknown>&Parameters<typeof nextClassification>[1]&{rows:ItemRow[]})|null>(null);
   const openReview=(body:Record<string,unknown>)=>{setError("");const ids=body.itemIds as string[];const rows=data.items.filter(item=>ids.includes(item.id)).map(item=>({...item}));setReview({...body,rows,expectedClassifications:rows.map(({id,majorCategory,minorCategory})=>({id,majorCategory,minorCategory}))});};
   const selectionRef=useRef<string[]>([]);
-  const [workspaceRestored,setWorkspaceRestored]=useState(false);
+  const [workspaceRestored,setWorkspaceRestored]=useState("");
   useEffect(()=>{
+    if(!owner)return;
     try{
-      const previous=parseClassificationWorkspace(sessionStorage.getItem(CLASSIFICATION_WORKSPACE_KEY));
+      const previous=readClassificationWorkspace(owner);
       if(previous){
         setItemSearch(previous.itemSearch);
         setMasterSearch(previous.masterSearch);
@@ -111,6 +116,9 @@ export default function ClassificationsPage() {
         selectionRef.current=previous.selectedIds;
         setSelectedItemIds(previous.selectedIds);
         setPage(previous.page);
+        setAssignMajor(previous.assignMajor??"");setAssignMinor(previous.assignMinor??"");setChangeMode(previous.changeMode??"MAJOR_ONLY");
+      }else{
+        setItemSearch("");setMasterSearch("");setItemMajorFilter("ALL");setItemMinorFilter("");setItemLocationFilter("");setSelectedOnly(false);selectionRef.current=[];setSelectedItemIds([]);setAssignMajor("");setAssignMinor("");setChangeMode("MAJOR_ONLY");setPage(1);
       }
       // A deep link selects its requested tab; otherwise reopen the last
       // workspace instead of restarting at the default tab.
@@ -118,18 +126,20 @@ export default function ClassificationsPage() {
       const fromHash=window.location.hash==="#label-print"?"PRINT":null;
       setView(tab??fromHash??previous?.view??"ITEMS");
     }catch{ /* storage may be unavailable in private or restricted mode */ }
-    setWorkspaceRestored(true);
-  },[]);
+    setWorkspaceRestored(owner);
+  },[owner]);
+  useEffect(()=>{const resume=(event:Event)=>{const target=classificationView((event as CustomEvent).detail);if(target)setView(target);};window.addEventListener("inventory:resume-classification",resume);return()=>window.removeEventListener("inventory:resume-classification",resume);},[]);
   useEffect(()=>{
-    if(!workspaceRestored)return;
+    if(!owner||workspaceRestored!==owner)return;
     try{
       sessionStorage.setItem(CLASSIFICATION_WORKSPACE_KEY,JSON.stringify({
-        view,itemSearch,masterSearch,majorFilter:itemMajorFilter,
+        owner,view,itemSearch,masterSearch,majorFilter:itemMajorFilter,
         minorFilter:itemMinorFilter,locationFilter:itemLocationFilter,
-        selectedOnly,selectedIds:selectedItemIds,page,
+        selectedOnly,selectedIds:selectedItemIds,page,assignMajor,assignMinor,changeMode,
       }));
+      window.dispatchEvent(new Event(WORKSPACE_CHANGED));
     }catch{ /* operating without persistence is still safe */ }
-  },[workspaceRestored,view,itemSearch,masterSearch,itemMajorFilter,itemMinorFilter,itemLocationFilter,selectedOnly,selectedItemIds,page]);
+  },[owner,workspaceRestored,view,itemSearch,masterSearch,itemMajorFilter,itemMinorFilter,itemLocationFilter,selectedOnly,selectedItemIds,page,assignMajor,assignMinor,changeMode]);
 
   const index=useMemo(()=>productScanIndex(data.items),[data.items]);
   // Selecting existing products is not an unsaved edit. Confirmation is required only when committing an actual change.
@@ -367,7 +377,7 @@ export default function ClassificationsPage() {
 <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="font-bold">小分類で絞り込む<select aria-label="小分類で絞り込む" value={itemMinorFilter?JSON.stringify([itemMajorFilter,itemMinorFilter]):""} onChange={event=>{if(event.target.value){const [parent,name]=JSON.parse(event.target.value);setItemMajorFilter(parent);setItemMinorFilter(name);}else setItemMinorFilter("");setPage(1);}} className="mt-1 w-full rounded-xl border p-3"><option value="">すべて</option>{minors.filter(row=>itemMajorFilter==="ALL"||row.parentName===itemMajorFilter).map(row=><option key={row.id} value={JSON.stringify([row.parentName,row.name])}>{row.parentName} ／ {row.name}</option>)}</select></label><label className="font-bold">保管場所で絞り込む<select aria-label="保管場所で絞り込む" value={itemLocationFilter} onChange={event=>{setItemLocationFilter(event.target.value);setPage(1);}} className="mt-1 w-full rounded-xl border p-3"><option value="">すべて</option>{activeLocations.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div><p role="status" className="mt-2 text-sm">条件に合う商品 {visibleItems.length}件。絞り込みは選んだ時点で反映されます。分類の変更は確認後に保存します。</p>
         <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} className="rounded-xl border p-3" onClick={()=>void load().catch(()=>setError("CLASSIFICATION_REFRESH_FAILED：最新情報を取得できませんでした。"))}>最新情報を読み直す</button></div>
         <ActiveFilters filters={[{label:"大分類",value:itemMajorFilter==="ALL"?"":itemMajorFilter==="NONE"?"未設定":itemMajorFilter,remove:()=>{setItemMajorFilter("ALL");setItemMinorFilter("");}},{label:"小分類",value:itemMinorFilter,remove:()=>setItemMinorFilter("")},{label:"保管場所",value:data.locations.find(row=>row.id===itemLocationFilter)?.name??"",remove:()=>setItemLocationFilter("")},{label:"検索",value:itemSearch,remove:()=>setItemSearch("")},{label:"選択",value:selectedOnly?"選択済みだけ":"",remove:()=>setSelectedOnly(false)}]} onClear={()=>{setItemMajorFilter("ALL");setItemMinorFilter("");setItemLocationFilter("");setItemSearch("");setSelectedOnly(false);setPage(1);}}/>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><label><ImeInput type="checkbox" checked={selectedOnly} onChange={event=>{setSelectedOnly(event.target.checked);if(event.target.checked){setItemMajorFilter("ALL");setItemMinorFilter("");setItemLocationFilter("");setItemSearch("");}setPage(1);}}/> 選択済みだけ表示（{selectedItemIds.length}商品）</label></div>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><label><ImeInput type="checkbox" checked={selectedOnly} onChange={event=>{setSelectedOnly(event.target.checked);setPage(1);}}/> 選択済みだけ表示（{selectedItemIds.length}商品）</label></div>
         {candidates.length>0&&!scannerOpen&&<div role="group" aria-label="同じコードの候補" className="my-3 rounded-xl border p-3"><p>追加する商品を選んでください。</p>{candidates.map(item=><button key={item.id} className="m-2 rounded-xl border p-3" onClick={()=>chooseCandidate(item)}>{item.name} ／ {item.majorCategory??"分類未設定"} ／ {item.minorCategory??""}</button>)}<button className="underline" onClick={()=>setCandidates([])}>閉じる</button></div>}
         <p role="status" className="mt-2 text-sm">{scanNotice}</p>{missingSelected.length>0&&<p role="alert" className="my-3 rounded-xl bg-amber-50 p-3">現在の一覧にない選択が{missingSelected.length}件あります。廃止・削除や取得状態を確認してください。<button className="ml-2 underline" onClick={()=>updateSelection(selectionRef.current.filter(id=>!missingSelected.includes(id)))}>一覧にない商品を選択から外す</button></p>}
         <div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>{try{addSelection(pageRows);}catch(error){setError((error as Error).message);}}} className="rounded-xl bg-slate-200 px-4 py-2 font-bold">このページを全選択</button><button onClick={()=>{updateSelection([]);setSelectedOnly(false);setCandidates([]);setScanNotice("");}} className="rounded-xl bg-slate-200 px-4 py-2 font-bold">選択解除</button></div>

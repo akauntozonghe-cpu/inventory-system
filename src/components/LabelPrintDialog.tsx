@@ -14,18 +14,20 @@ export type PrintLabel = {
     payload?: string;
     kind?: "大分類" | "小分類" | "保管場所";
     itemId?: string;
+    parentName?: string;
+    displayName?: string;
 };
 export default function LabelPrintDialog({ labels, onClose, onComplete, onRefresh, canEdit = false }: {
     labels: PrintLabel[];
     onClose: () => void;
-    onComplete?: () => void;
+    onComplete?: (printedIds:string[]) => void;
     onRefresh?: () => void | Promise<void>;
     canEdit?: boolean;
 }) {
     const [profile,setProfile]=useState<LabelProfile>("COMPACT");
     const [scale, setScale] = useState<LabelScale>(0.8), [includeName, setIncludeName] = useState(false), [copies, setCopies] = useState(1);
     const [layout, setLayout] = useState<"A4" | "LABEL">("A4"), [excluded, setExcluded] = useState<string[]>([]);
-    const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [opened, setOpened] = useState(false), [editing, setEditing] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [opened, setOpened] = useState(false), [previewedIds,setPreviewedIds]=useState<string[]>([]), [editing, setEditing] = useState<string | null>(null);
     const targets = labels.filter(row => !excluded.includes(row.id));
     const qr = labels.some(row => row.payload);
     const errors = useMemo(() => new Map(labels.flatMap(row => { if (row.payload)
@@ -75,7 +77,7 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
             let html: string;
             if (qr) {
                 const QRCode = (await import("qrcode")).default;
-                const rendered = await Promise.all(targets.map(async (row) => ({ name: row.name, kind: row.kind, image: await QRCode.toDataURL(row.payload!, { width: 600, margin: 4, errorCorrectionLevel: "M" }) })));
+                const rendered = await Promise.all(targets.map(async (row) => ({ name: row.name, kind: row.kind, parentName:row.parentName, displayName:row.displayName, image: await QRCode.toDataURL(row.payload!, { width: 600, margin: 4, errorCorrectionLevel: "M" }) })));
                 html = qrPrintDocument(rendered.flatMap(row => Array.from({ length: repeat }, () => row)));
             }
             else
@@ -83,6 +85,7 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
             printWindow.document.open();
             printWindow.document.write(html);
             printWindow.document.close();
+            setPreviewedIds(targets.map(row=>row.id));
             setOpened(true);
             setMessage(`${targets.length * repeat}枚の印刷画面を開きました。倍率100%・実際のサイズで、まず1枚を試し印刷してください。`);
         }
@@ -99,14 +102,14 @@ export default function LabelPrintDialog({ labels, onClose, onComplete, onRefres
     <p className="my-2 text-sm">選んだラベルを一度に印刷します。</p>
     <div className="my-3 flex flex-wrap gap-3"><label className="font-bold">各ラベルの枚数<ImeInput aria-label="各ラベルの枚数" type="number" min={1} max={100} value={copies} onChange={event => setCopies(Number(event.target.value))} className="ml-2 w-20 rounded-lg border p-2"/></label>{!qr && <label>用紙<select value={layout} onChange={event => setLayout(event.target.value as "A4" | "LABEL")} className="ml-2 rounded-lg border p-2"><option value="A4">A4へまとめて配置</option><option value="LABEL">ラベルプリンター（1枚ずつ）</option></select></label>}</div>
     <details className="my-3 rounded-xl border p-3"><summary className="cursor-pointer font-bold">{qr ? "QRラベルの使い方・サイズ" : "サイズ・商品名・仕上がり"}</summary>
-    {qr ? <p className="mt-2 text-sm">分類QRで商品を絞り込み、保管場所QRでその場所の在庫を表示します。読み取りだけでは数量・場所は変わりません。QRは50mm角、ラベルは60×70mmです。</p> : <><BarcodePrintOptions profile={profile} onProfile={setProfile} scale={scale} onScale={setScale} includeName={includeName} onIncludeName={setIncludeName}/>{sample && <div><p className="my-2 text-sm">{sample.name} ／ {sample.width.toFixed(2)}×{sample.height.toFixed(2)}mm</p><div className="w-fit max-w-full overflow-auto bg-white p-2" dangerouslySetInnerHTML={{__html:sample.svg}}/></div>}</>}
+    {qr ? <p className="mt-2 text-sm">分類QRで商品を絞り込み、保管場所QRでその場所の在庫を表示します。読み取りだけでは数量・場所は変わりません。QRは50mm角、ラベルは60×70mm（長い名称は60×90mm）です。</p> : <><BarcodePrintOptions profile={profile} onProfile={setProfile} scale={scale} onScale={setScale} includeName={includeName} onIncludeName={setIncludeName}/>{sample && <div><p className="my-2 text-sm">{sample.name} ／ {sample.width.toFixed(2)}×{sample.height.toFixed(2)}mm</p><div className="w-fit max-w-full overflow-auto bg-white p-2" dangerouslySetInnerHTML={{__html:sample.svg}}/></div>}</>}
     </details>
     <p className="font-bold">選択 {targets.length}種類・合計 {total}枚</p>
     {!validCopies && <p role="alert" className="mt-2 text-sm text-red-700">枚数は1〜100の整数を入力してください。</p>}
     {total > 1000 && <p role="alert" className="mt-2 text-sm text-red-700">1回の印刷は1000枚までです。対象か枚数を減らしてください。</p>}
     <details className="my-3 rounded-xl border p-3" open={invalid || undefined}><summary className="cursor-pointer font-bold">印刷対象を確認・変更（{targets.length}種類）{invalid ? "・コードの確認が必要" : ""}</summary><div className="mt-2 max-h-60 space-y-2 overflow-auto">{labels.map(row => <article key={row.id} className={`rounded-xl border p-3 ${errors.has(row.id) ? "border-red-300 bg-red-50" : ""}`}><label className="flex gap-3 font-bold"><ImeInput type="checkbox" checked={!excluded.includes(row.id)} onChange={event => setExcluded(current => event.target.checked ? current.filter(id => id !== row.id) : [...current, row.id])}/>{row.name}</label>{row.barcode && <p className="mt-1 break-all font-mono text-sm">{row.barcode}</p>}{errors.has(row.id) && <><p role="alert" className="mt-2 text-sm text-red-800">対象：「{row.name}」。{errors.get(row.id)} 今回印刷しない場合はチェックを外してください。</p>{canEdit && row.itemId && <button className="mt-2 rounded-lg border bg-white p-2 font-bold" onClick={() => setEditing(row.itemId!)}>「{row.name}」のコードを修正</button>}</>}</article>)}</div></details>
     {message && <p role="status" className="my-3 rounded-xl bg-blue-50 p-3">{message}</p>}
-    <div className="flex flex-wrap gap-3"><button disabled={printDisabled} onClick={() => void preview()} className="rounded-xl bg-blue-700 p-3 font-bold text-white disabled:opacity-40">{busy ? "ラベルを準備中…" : "この内容で印刷画面を開く"}</button>{opened && <button disabled={busy} className="rounded-xl bg-emerald-700 p-3 font-bold text-white" onClick={() => { onComplete?.(); onClose(); }}>印刷を終えて選択をクリア</button>}<button disabled={busy} onClick={onClose} className="rounded-xl border p-3 font-bold">{opened ? "選択を残して閉じる" : "戻る"}</button></div>
+    <div className="flex flex-wrap gap-3"><button disabled={printDisabled} onClick={() => void preview()} className="rounded-xl bg-blue-700 p-3 font-bold text-white disabled:opacity-40">{busy ? "ラベルを準備中…" : "この内容で印刷画面を開く"}</button>{opened && <button disabled={busy} className="rounded-xl bg-emerald-700 p-3 font-bold text-white" onClick={() => { onComplete?.(previewedIds); onClose(); }}>印刷を終えて選択をクリア</button>}<button disabled={busy} onClick={onClose} className="rounded-xl border p-3 font-bold">{opened ? "選択を残して閉じる" : "戻る"}</button></div>
     {editing && <ProductEditDialog itemId={editing} onClose={() => setEditing(null)} onSaved={() => void refreshAfterEdit()}/>}
   </Modal>;
 }
